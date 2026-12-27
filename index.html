@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>Smart Remote Control - Admin Dashboard</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#f8fafc;min-height:100vh}
+    .wrap{max-width:920px;margin:0 auto;padding:16px}
+    .card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:18px;margin-bottom:14px}
+    h1,h2{margin:0 0 8px} h1{font-size:21px;color:#38bdf8} h2{font-size:17px}
+    p{margin:0 0 12px;font-size:13px;color:#94a3b8}
+    input{width:100%;padding:11px;margin:0 0 10px;border:1px solid #475569;border-radius:10px;background:#0f172a;color:#fff;font-size:14px}
+    button{border:0;border-radius:10px;padding:11px 14px;font-weight:700;font-size:13px;cursor:pointer}
+    .bp{background:#2563eb;color:#fff;width:100%}.bg{background:#059669;color:#fff}.br{background:#dc2626;color:#fff}.bs{background:#334155;color:#fff}
+    .hid{display:none!important}
+    .topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+    .linkbox{background:#0f172a;border:1px dashed #38bdf8;border-radius:10px;padding:12px;margin:10px 0;word-break:break-all;font-size:13px;color:#7dd3fc}
+    .badges{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+    .bdg{padding:5px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#334155;color:#cbd5e1}
+    .bdg.on{background:#065f46;color:#6ee7b7}.bdg.warn{background:#78350f;color:#fde68a}.bdg.off{background:#7f1d1d;color:#fecaca}
+    .stage{position:relative;background:#000;border-radius:14px;overflow:hidden;border:2px solid #334155;touch-action:none;user-select:none;max-width:420px;margin:0 auto}
+    video{width:100%;display:block;max-height:70vh;object-fit:contain;background:#000}
+    .touch-dot{position:absolute;width:28px;height:28px;border-radius:50%;border:3px solid #facc15;background:rgba(250,204,21,.35);transform:translate(-50%,-50%);pointer-events:none;display:none}
+    .ctrl-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:420px;margin:10px auto 0}
+    .err{color:#fca5a5;font-size:13px;margin-top:8px}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    .hist{border-bottom:1px solid #334155;padding:8px 0;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div id="loginCard" class="card" style="max-width:420px;margin:40px auto">
+    <h1>&#128241; Smart Remote Control</h1>
+    <p>Admin Login — Authorized Consensual Remote Support</p>
+    <input id="email" type="email" placeholder="Admin Email" />
+    <input id="pass" type="password" placeholder="Password" />
+    <button id="loginBtn" class="bp">Sign In</button>
+    <div id="loginErr" class="err"></div>
+  </div>
+
+  <div id="dashCard" class="hid">
+    <div class="card topbar">
+      <div><h1>&#128241; Smart Remote Control</h1><small id="adminWho" style="color:#94a3b8"></small></div>
+      <div class="row">
+        <button id="newPairBtn" class="bg">+ Generate Pairing Link</button>
+        <button id="logoutBtn" class="br">Logout</button>
+      </div>
+    </div>
+
+    <div id="pairCard" class="card hid">
+      <h2>Share This Explicit-Consent Pairing Link</h2>
+      <p>Send this link to the Android receiver. Screen sharing &amp; control only start after they explicitly accept.</p>
+      <div id="pairUrlBox" class="linkbox"></div>
+      <div id="pairCodeBox" style="font-size:15px;font-weight:700;color:#facc15;margin-bottom:10px"></div>
+      <div class="row">
+        <button id="copyLinkBtn" class="bs">Copy Pairing Link</button>
+        <button id="disconnectBtn" class="br">Disconnect Session</button>
+      </div>
+      <div class="badges">
+        <span id="stConn" class="bdg warn">Status: Waiting for Receiver</span>
+        <span id="stShare" class="bdg off">Screen Share: OFF</span>
+        <span id="stTouch" class="bdg off">Remote Touch: OFF</span>
+      </div>
+    </div>
+
+    <div id="viewerCard" class="card hid">
+      <div class="topbar" style="margin-bottom:10px">
+        <h2>Live Remote Screen</h2>
+        <span id="ctrlHint" style="font-size:12px;color:#94a3b8">Tap/Click or Swipe on screen to control (when enabled)</span>
+      </div>
+      <div id="stage" class="stage">
+        <video id="remoteVideo" autoplay playsinline muted></video>
+        <div id="touchDot" class="touch-dot"></div>
+      </div>
+      <div class="ctrl-bar">
+        <button class="bs" onclick="sendNav('back')">&#9664; Back</button>
+        <button class="bs" onclick="sendNav('home')">&#9679; Home</button>
+        <button class="bs" onclick="sendNav('recents')">&#9632; Recents</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Recent Support Sessions</h2>
+      <div id="sessList"><p>No sessions yet.</p></div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+import { getFirestore, doc, setDoc, getDoc, updateDoc, addDoc, collection, query, where, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA-b6Li5gLPcUasFngc2bzvZTFNpys50ew",
+  authDomain: "control-68251.firebaseapp.com",
+  projectId: "control-68251",
+  storageBucket: "control-68251.firebasestorage.app",
+  messagingSenderId: "566685837167",
+  appId: "1:566685837167:web:cc0a7bc57a80953dab6a9a"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+let currentUser = null, activeSessionId = null, unsubSession = null, unsubIce = null, pc = null;
+let remoteTouchEnabled = false, sessionStatus = 'waiting', pendingIce = [];
+const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
+
+const $ = (id) => document.getElementById(id);
+
+function randToken(len = 16) {
+  const arr = new Uint8Array(len);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('').slice(0, len);
+}
+
+onAuthStateChanged(auth, (user) => {
+  if (user && !user.isAnonymous) {
+    currentUser = user;
+    $('loginCard').classList.add('hid');
+    $('dashCard').classList.remove('hid');
+    $('adminWho').textContent = 'Signed in: ' + user.email;
+    loadRecentSessions();
+  } else {
+    currentUser = null;
+    $('loginCard').classList.remove('hid');
+    $('dashCard').classList.add('hid');
+  }
+});
+
+$('loginBtn').onclick = async () => {
+  $('loginErr').textContent = 'Signing in...';
+  try {
+    await signInWithEmailAndPassword(auth, $('email').value.trim(), $('pass').value);
+    $('loginErr').textContent = '';
+  } catch (e) {
+    $('loginErr').textContent = e.message;
+  }
+};
+
+$('logoutBtn').onclick = async () => {
+  await disconnectSession();
+  await signOut(auth);
+};
+
+async function loadRecentSessions() {
+  if (!currentUser) return;
+  const q = query(collection(db, 'supportSessions'), where('adminUid', '==', currentUser.uid));
+  const snap = await getDocs(q);
+  const items = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)).slice(0, 8);
+  $('sessList').innerHTML = items.map(s =>
+    `<div class="hist"><div><b>${s.id}</b> &bull; ${s.status}</div>` +
+    (s.status !== 'ended' ? `<button class="bs" onclick="window.resumeSess('${s.id}')">Open</button>` : '') +
+    `</div>`
+  ).join('') || '<p>No sessions yet.</p>';
+}
+
+$('newPairBtn').onclick = async () => {
+  if (!currentUser) return;
+  await disconnectSession();
+  const sessionId = String(Math.floor(100000 + Math.random() * 900000));
+  const pairToken = randToken(16);
+  const now = Date.now();
+  await setDoc(doc(db, 'supportSessions', sessionId), {
+    adminUid: currentUser.uid,
+    adminEmail: currentUser.email || '',
+    pairToken,
+    status: 'waiting',
+    receiverUid: null,
+    permissions: { screenShare: false, remoteTouch: false },
+    offer: null,
+    answer: null,
+    createdAtMs: now,
+    expiresAtMs: now + 30 * 60 * 1000
+  });
+  openSession(sessionId, pairToken);
+  loadRecentSessions();
+};
+
+window.resumeSess = async (id) => {
+  const snap = await getDoc(doc(db, 'supportSessions', id));
+  if (snap.exists()) openSession(id, snap.data().pairToken);
+};
+
+function openSession(sessionId, pairToken) {
+  cleanupWebRtc();
+  activeSessionId = sessionId;
+  const base = location.href.replace(/\/[^/]*$/, '');
+  const pairUrl = `${base}/receiver.html?session=${encodeURIComponent(sessionId)}&token=${encodeURIComponent(pairToken)}`;
+
+  $('pairCard').classList.remove('hid');
+  $('viewerCard').classList.remove('hid');
+  $('pairUrlBox').textContent = pairUrl;
+  $('pairCodeBox').textContent = `Pairing Code: ${sessionId}   |   Token: ${pairToken}`;
+
+  $('copyLinkBtn').onclick = () => { navigator.clipboard.writeText(pairUrl); alert('Pairing link copied!'); };
+  $('disconnectBtn').onclick = disconnectSession;
+
+  unsubSession = onSnapshot(doc(db, 'supportSessions', sessionId), async (snap) => {
+    if (!snap.exists()) return;
+    const d = snap.data();
+    sessionStatus = d.status;
+    const perm = d.permissions || {};
+    remoteTouchEnabled = perm.remoteTouch === true;
+
+    $('stConn').textContent = 'Status: ' + d.status.toUpperCase();
+    $('stConn').className = 'bdg ' + (d.status === 'active' ? 'on' : (d.status === 'waiting' ? 'warn' : 'off'));
+    $('stShare').textContent = 'Screen Share: ' + (perm.screenShare ? 'ON' : 'OFF');
+    $('stShare').className = 'bdg ' + (perm.screenShare ? 'on' : 'off');
+    $('stTouch').textContent = 'Remote Touch: ' + (perm.remoteTouch ? 'ON' : 'OFF');
+    $('stTouch').className = 'bdg ' + (perm.remoteTouch ? 'on' : 'off');
+
+    if (d.offer && !pc) {
+      await handleOffer(sessionId, d.offer);
+    }
+    if (d.status === 'ended') {
+      cleanupWebRtc();
+    }
+  });
+
+  unsubIce = onSnapshot(collection(db, 'supportSessions', sessionId, 'iceCandidates'), (snap) => {
+    snap.docChanges().forEach((chg) => {
+      if (chg.type === 'added') {
+        const c = chg.doc.data();
+        if (c.from === 'receiver' && c.candidate) {
+          const ice = new RTCIceCandidate(c.candidate);
+          if (pc && pc.remoteDescription) pc.addIceCandidate(ice).catch(() => {});
+          else pendingIce.push(ice);
+        }
+      }
+    });
+  });
+}
+
+async function handleOffer(sessionId, offer) {
+  pc = new RTCPeerConnection({ iceServers });
+  pc.ontrack = (ev) => {
+    if (ev.streams && ev.streams[0]) {
+      $('remoteVideo').srcObject = ev.streams[0];
+      $('remoteVideo').play().catch(() => {});
+    }
+  };
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate && activeSessionId) {
+      addDoc(collection(db, 'supportSessions', sessionId, 'iceCandidates'), {
+        from: 'admin', candidate: ev.candidate.toJSON(), createdAtMs: Date.now()
+      }).catch(() => {});
+    }
+  };
+
+  await pc.setRemoteDescription(new RTCSessionDescription(offer));
+  for (const ice of pendingIce) await pc.addIceCandidate(ice).catch(() => {});
+  pendingIce = [];
+
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  await updateDoc(doc(db, 'supportSessions', sessionId), {
+    answer: { type: answer.type, sdp: answer.sdp }
+  });
+}
+
+async function disconnectSession() {
+  if (activeSessionId) {
+    try { await updateDoc(doc(db, 'supportSessions', activeSessionId), { status: 'ended' }); } catch {}
+  }
+  cleanupWebRtc();
+  activeSessionId = null;
+  $('pairCard').classList.add('hid');
+  $('viewerCard').classList.add('hid');
+  loadRecentSessions();
+}
+
+function cleanupWebRtc() {
+  if (unsubSession) { unsubSession(); unsubSession = null; }
+  if (unsubIce) { unsubIce(); unsubIce = null; }
+  if (pc) { pc.close(); pc = null; }
+  pendingIce = [];
+  $('remoteVideo').srcObject = null;
+}
+
+// --- Computer Mouse & Mobile Touch Remote Input ---
+let downPt = null;
+const stage = $('stage'), dot = $('touchDot'), vid = $('remoteVideo');
+
+function getRelPos(ev) {
+  const rect = vid.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+  const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+  return { x, y, px: ev.clientX - rect.left, py: ev.clientY - rect.top };
+}
+
+function showDot(px, py) {
+  dot.style.left = px + 'px'; dot.style.top = py + 'px'; dot.style.display = 'block';
+  setTimeout(() => { dot.style.display = 'none'; }, 350);
+}
+
+stage.addEventListener('pointerdown', (ev) => {
+  downPt = getRelPos(ev);
+});
+
+stage.addEventListener('pointerup', async (ev) => {
+  const upPt = getRelPos(ev);
+  if (!downPt || !upPt || !activeSessionId || sessionStatus !== 'active' || !remoteTouchEnabled) return;
+  showDot(upPt.px, upPt.py);
+  const dist = Math.hypot(upPt.x - downPt.x, upPt.y - downPt.y);
+  const cmd = dist > 0.05
+    ? { type: 'swipe', x: downPt.x, y: downPt.y, x2: upPt.x, y2: upPt.y, createdAtMs: Date.now() }
+    : { type: 'tap', x: upPt.x, y: upPt.y, createdAtMs: Date.now() };
+  downPt = null;
+  await addDoc(collection(db, 'supportSessions', activeSessionId, 'commands'), cmd).catch(() => {});
+});
+
+window.sendNav = async (navType) => {
+  if (!activeSessionId || sessionStatus !== 'active' || !remoteTouchEnabled) {
+    alert('Remote Touch is not enabled by the receiver yet.');
+    return;
+  }
+  await addDoc(collection(db, 'supportSessions', activeSessionId, 'commands'), {
+    type: navType, x: 0, y: 0, createdAtMs: Date.now()
+  }).catch(() => {});
+};
+</script>
+</body>
+</html>
