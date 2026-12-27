@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>Smart Remote Control - Receiver Consent</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#f8fafc;min-height:100vh}
+    .wrap{max-width:480px;margin:0 auto;padding:18px}
+    .card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:18px;margin-top:20px}
+    h1{margin:0 0 8px;font-size:20px;color:#38bdf8}
+    p{margin:0 0 12px;font-size:13px;color:#cbd5e1;line-height:1.5}
+    .warn-box{background:#451a03;border:1px solid #f59e0b;color:#fde68a;border-radius:12px;padding:12px;font-size:12px;line-height:1.5;margin-bottom:14px}
+    .chk{display:flex;align-items:flex-start;gap:10px;background:#0f172a;padding:12px;border-radius:10px;margin-bottom:14px;font-size:13px;cursor:pointer}
+    .chk input{width:18px;height:18px;margin-top:2px;flex-shrink:0}
+    input[type=text]{width:100%;padding:11px;margin:0 0 10px;border:1px solid #475569;border-radius:10px;background:#0f172a;color:#fff;font-size:14px}
+    button,a.btn{display:block;width:100%;text-align:center;text-decoration:none;border:0;border-radius:10px;padding:12px;font-weight:700;font-size:14px;cursor:pointer;margin-bottom:10px}
+    .bg{background:#059669;color:#fff}.bp{background:#2563eb;color:#fff}.bs{background:#334155;color:#fff}
+    .disabled{opacity:.45;pointer-events:none}
+    .codebox{background:#0f172a;border:1px dashed #38bdf8;border-radius:10px;padding:10px;font-size:13px;color:#7dd3fc;word-break:break-all;margin-bottom:12px}
+    .err{color:#fca5a5;font-size:13px;margin-top:6px}
+    .hid{display:none!important}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>&#128274; Remote Support Request</h1>
+    <p id="whoText">Verifying pairing session...</p>
+
+    <div id="manualBox" class="hid">
+      <input id="mSess" type="text" placeholder="6-digit Pairing Code" />
+      <input id="mTok" type="text" placeholder="Pairing Token" />
+      <button class="bp" onclick="verifyManual()">Check Pairing Session</button>
+    </div>
+
+    <div id="consentBox" class="hid">
+      <div class="warn-box">
+        <b>Explicit Permission Notice:</b><br/>
+        &bull; Nothing starts automatically or silently.<br/>
+        &bull; Your phone will ask for <b>Screen Capture</b> permission.<br/>
+        &bull; A visible notification stays on screen while sharing.<br/>
+        &bull; Remote Touch works only if you turn on Accessibility Control.
+      </div>
+
+      <label class="chk">
+        <input id="agreeChk" type="checkbox" onchange="toggleLaunch()" />
+        <span>I understand and give explicit consent to open the Android Companion App for this support session.</span>
+      </label>
+
+      <div id="pairDetails" class="codebox"></div>
+
+      <a id="openAppBtn" class="btn bg disabled" href="#">Open Android Companion App</a>
+      <button class="bs" onclick="copyCreds()">Copy Code &amp; Token (for manual entry)</button>
+    </div>
+
+    <div id="errBox" class="err"></div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA-b6Li5gLPcUasFngc2bzvZTFNpys50ew",
+  authDomain: "control-68251.firebaseapp.com",
+  projectId: "control-68251",
+  storageBucket: "control-68251.firebasestorage.app",
+  messagingSenderId: "566685837167",
+  appId: "1:566685837167:web:cc0a7bc57a80953dab6a9a"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const params = new URLSearchParams(location.search);
+let sessId = (params.get('session') || '').trim();
+let pairTok = (params.get('token') || '').trim();
+
+const $ = (id) => document.getElementById(id);
+
+async function init() {
+  try {
+    await signInAnonymously(auth);
+    if (!sessId || !pairTok) {
+      $('whoText').textContent = 'Enter the Pairing Code and Token provided by your Admin.';
+      $('manualBox').classList.remove('hid');
+      return;
+    }
+    await checkSession(sessId, pairTok);
+  } catch (e) {
+    $('errBox').textContent = 'Auth error: ' + e.message;
+  }
+}
+
+window.verifyManual = async () => {
+  sessId = $('mSess').value.trim();
+  pairTok = $('mTok').value.trim();
+  await checkSession(sessId, pairTok);
+};
+
+async function checkSession(id, tok) {
+  $('errBox').textContent = '';
+  try {
+    const snap = await getDoc(doc(db, 'supportSessions', id));
+    if (!snap.exists()) {
+      $('whoText').textContent = 'Session not found.';
+      $('errBox').textContent = 'Invalid pairing code.';
+      return;
+    }
+    const d = snap.data();
+    if (d.pairToken !== tok) {
+      $('whoText').textContent = 'Invalid pairing token.';
+      $('errBox').textContent = 'Pairing token mismatch.';
+      return;
+    }
+    if (d.status !== 'waiting') {
+      $('whoText').textContent = 'This session is already ' + d.status + '.';
+      return;
+    }
+    if (d.expiresAtMs && Date.now() > d.expiresAtMs) {
+      $('whoText').textContent = 'This pairing link has expired.';
+      return;
+    }
+
+    $('manualBox').classList.add('hid');
+    $('consentBox').classList.remove('hid');
+    $('whoText').innerHTML = 'Support session requested by: <b>' + (d.adminEmail || 'Authorized Admin') + '</b>';
+    $('pairDetails').textContent = `Pairing Code: ${id} | Token: ${tok}`;
+    $('openAppBtn').href = `smartremote://connect?session=${encodeURIComponent(id)}&token=${encodeURIComponent(tok)}`;
+  } catch (e) {
+    $('errBox').textContent = 'Verification failed: ' + e.message;
+  }
+}
+
+window.toggleLaunch = () => {
+  const ok = $('agreeChk').checked;
+  $('openAppBtn').classList.toggle('disabled', !ok);
+};
+
+window.copyCreds = () => {
+  navigator.clipboard.writeText(`${sessId}:${pairTok}`);
+  alert('Copied Code & Token: ' + sessId + ':' + pairTok);
+};
+
+init();
+</script>
+</body>
+</html>
